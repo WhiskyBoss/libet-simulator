@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Libet 準備電位模擬器 — 自由意志的時鐘實驗</title>
+<style>
+:root{--bg:#10131f;--card:#1a1e33;--card2:#232947;--ink:#eef0ff;--mut:#a7add6;--acc:#ffb347;--acc2:#6ee7c8;--bad:#ff7a90;--line:#343b66}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.6}
+.wrap{max-width:1080px;margin:0 auto;padding:16px}
+header{text-align:center;padding:22px 8px 6px}h1{margin:0;font-size:clamp(1.45rem,5vw,2.3rem)}
+.sub{color:var(--mut);margin:6px 0 0}
+.warn{background:#3d2c14;border:2px solid var(--acc);border-radius:12px;padding:12px 16px;margin:16px 0;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin:14px 0}
+h2{margin:0 0 10px;font-size:1.15rem;color:var(--acc2)}h3{margin:14px 0 6px}
+button,select,input{font:inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer}
+button:hover:not(:disabled),button.on{border-color:var(--acc);color:var(--acc)}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.big{font-size:1.15rem;padding:14px 26px;border-radius:12px;font-weight:800}
+#moveBtn{background:#5a2d3a;border-color:var(--bad)}#vetoBtn{background:#274a3d;border-color:var(--acc2)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}
+canvas{max-width:100%;height:auto;display:block;margin:0 auto;background:#0c0f1e;border:1px solid var(--line);border-radius:12px}
+.mut{color:var(--mut)}.small{font-size:.88rem}.center{text-align:center}
+table{width:100%;border-collapse:collapse}th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+.meter{height:20px;background:#0c0f1e;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.meter>i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--acc2),var(--acc),var(--bad))}
+#flash{font-size:2rem;text-align:center;min-height:2.6rem}
+.statnum{font-size:1.6rem;font-weight:800;color:var(--acc)}
+footer{color:var(--mut);font-size:.85rem;border-top:1px solid var(--line);margin-top:24px;padding:16px 4px 32px}
+input[type=range]{width:min(420px,90%)}
+@media(max-width:560px){th,td{padding:6px 4px;font-size:.92rem}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+<h1>🕐 Libet 準備電位模擬器</h1>
+<p class="sub">「我決定動的那一刻」——大腦是不是早就先動了？重演 1983 年的經典時鐘實驗</p>
+</header>
+
+<div class="warn">⚠️ <b>教育模擬，不是真實 EEG。</b>本頁沒有量測你的腦波：準備電位（readiness potential, RP）曲線是依文獻形狀<b>合成的示意波形</b>，W／M／S 參考值為 Libet 等人報告的約略平均。你的點擊與時鐘報告是真的，但結論僅供教學討論，不能證明或推翻自由意志。</div>
+
+<section class="card">
+<h2>1. 時鐘任務（Clock Task）</h2>
+<p>時鐘上的光點每 <b>2.56 秒</b>轉一圈（與 Libet 原實驗相同）。盯著光點，<b>不要預先計畫</b>——等「想動」的衝動自然出現時，立刻按下按鈕（或空白鍵）。之後回報：你「第一次意識到想動」時，光點在哪個位置？</p>
+<div class="row">
+<label>試驗類型
+<select id="mode">
+<option value="W">W — 意識到衝動（urge）</option>
+<option value="M">M — 意識到自己已在動</option>
+<option value="S">S — 皮膚刺激對照（閃光）</option>
+</select></label>
+<button id="startBtn">▶ 開始試驗</button>
+</div>
+<p class="mut small center" id="modeHelp"></p>
+<canvas id="clock" width="340" height="340" aria-label="Libet 時鐘"></canvas>
+<div id="flash" aria-live="polite"></div>
+<div class="row">
+<button id="moveBtn" class="big" disabled>✋ 我動了！（空白鍵）</button>
+</div>
+<p class="center" id="trialStatus">尚未開始。選好類型後按「開始試驗」，光點開始旋轉。</p>
+<div id="reportBox" style="display:none">
+<h3 class="center">回報光點位置</h3>
+<p class="center mut small">拖動滑桿，把標記移到你記得的光點位置（0°＝正上方，順時針增加），或直接點時鐘面。</p>
+<div class="row"><input type="range" id="reportAngle" min="0" max="359" step="1" value="0"><span id="reportVal">0°</span></div>
+<div class="row" style="margin-top:8px"><button id="confirmBtn" class="big">確認回報</button></div>
+</div>
+</section>
+
+<section class="card">
+<h2>2. 準備電位（模擬 EEG）與你的 W 時間</h2>
+<p class="mut small">下圖是<b>合成</b>的 RP 曲線：動作前約 1～1.5 秒起，頭皮電位緩慢向負偏移（早期成分），最後約 500 ms 內陡降（晚期成分），在動作（0 ms）達峰。垂直線標出文獻約略平均：W≈−204 ms、M≈−86 ms，以及你自己的平均（若有試驗）。</p>
+<canvas id="rp" width="760" height="320" aria-label="準備電位曲線"></canvas>
+<div class="grid" style="margin-top:12px">
+<div class="center"><div class="statnum" id="statW">—</div><div class="mut small">你的 W 平均（ms，負＝在動作前）</div></div>
+<div class="center"><div class="statnum" id="statM">—</div><div class="mut small">你的 M 平均（ms）</div></div>
+<div class="center"><div class="statnum" id="statS">—</div><div class="mut small">你的 S 平均（ms，應接近 0）</div></div>
+<div class="center"><div class="statnum" id="statN">0</div><div class="mut small">已完成試驗數</div></div>
+</div>
+<div class="row" style="margin-top:12px">
+<button id="simBtn">🎲 加入 30 次模擬試驗（文獻參數）</button>
+<button id="clearBtn">清除全部試驗</button>
+</div>
+<div style="overflow-x:auto;margin-top:10px"><table id="statsTable">
+<thead><tr><th>類型</th><th>n</th><th>平均 (ms)</th><th>標準差</th><th>標準誤</th><th>文獻約略值</th></tr></thead><tbody></tbody></table></div>
+<p class="mut small">模擬試驗以文獻平均與合理變異隨機生成並明確標記來源；與你的親身試驗分開計數於下表。</p>
+<div style="overflow-x:auto"><table id="trialTable">
+<thead><tr><th>#</th><th>類型</th><th>回報偏移 (ms)</th><th>來源</th></tr></thead><tbody></tbody></table></div>
+</section>
+
+<section class="card">
+<h2>3. 否決演示：自由「不」意志（Free Won't）</h2>
+<p>Libet 本人認為：即使衝動先於意識，意識仍可在最後約 100～200 ms「否決」（veto）動作。試試看：衝動條會逐漸升高，在隨機時刻觸發「動作」；在它觸發<b>之前</b>按下否決鍵即可阻止。太早按（衝動還沒形成）不算數。</p>
+<div class="meter"><i id="urgeMeter"></i></div>
+<p class="center" id="vetoStatus">按「開始否決演示」後，等待衝動形成（條超過 35%）再否決。</p>
+<div class="row">
+<button id="vetoStart">▶ 開始否決演示</button>
+<button id="vetoBtn" class="big" disabled>🛑 否決！</button>
+</div>
+<p class="center mut" id="vetoStats">否決成功 0 ／ 動作發生 0 ／ 太早 0</p>
+</section>
+
+<section class="card">
+<h2>4. 討論：這實驗到底證明了什麼？</h2>
+<ul>
+<li><b>原始發現（Libet et al., 1983）：</b>受試者回報的「意識到衝動」時刻（W）平均在肌肉電位（EMG）前約 200 ms，但準備電位早在 W 前數百毫秒就已開始上升。Libet 推論：動作的啟動先於意識，意識的角色可能是「否決」而非「發起」。</li>
+<li><b>測量質疑：</b>W 依賴主觀回報時鐘位置，注意力分配、回報延遲與「 prior entry」等效應都可能使 W 系統性偏移；S 對照（皮膚刺激）正是用來校正這種回報偏差——你在上面做的 S 試驗若平均接近 0，代表你的時鐘回報大致準確。</li>
+<li><b>RP 的新詮釋：</b>Schurger 等人（2012）提出，RP 可能只是神經活動隨機漲落跨越閾值的「累積證據」假象——先有隨機漂移，跨閾才產生動作與「衝動感」，未必代表大腦早已「決定」。</li>
+<li><b>預測研究：</b>Soon 等人（2008）用 fMRI 在意識前數秒預測左右手選擇（準確率約 60%，僅略高於機率），引發「大腦早已決定」的媒體標題，但效應量與詮釋至今爭議不斷。</li>
+<li><b>哲學層面：</b>即使啟動先於意識，也不自動等於「沒有自由意志」——相容論者指出，自由可以指「依自己的理由與價值行動」，而非「意識必須是第一因」。本模擬無法裁決這些問題。</li>
+</ul>
+<p class="mut small">文字參考：Libet, Gleason, Wright &amp; Pearl (1983) Brain；Schurger, Sitt &amp; Dehaene (2012) PNAS；Soon et al. (2008) Nature Neuroscience。</p>
+</section>
+
+<footer>
+<p><b>免責聲明：</b>本網站為非營利教育／資訊用途的模擬。準備電位曲線與模擬試驗皆為合成資料，非真實 EEG 量測；文獻數值為約略平均，個別研究結果差異甚大。本頁不構成科學、醫療或哲學結論。所有資料僅存在你的瀏覽器記憶體中，不上傳、不蒐集。</p>
+</footer>
+</div>
+
+<script>
+'use strict';
+/* ---------- core model (pure, testable) ---------- */
+var PERIOD_MS=2560; /* Libet clock: one revolution per 2.56 s */
+var LITERATURE={W:{mean:-204,sd:60,label:'W ≈ −204 ms'},M:{mean:-86,sd:50,label:'M ≈ −86 ms'},S:{mean:-10,sd:40,label:'S ≈ 0 ms（對照）'}};
+function createRng(seed){var a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function randn(rng){var u=0,v=0;while(!u)u=rng();while(!v)v=rng();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+function clockAngleAt(elapsedMs,periodMs){var p=periodMs||PERIOD_MS;return ((elapsedMs%p)+p)%p/p*360;}
+/* signed ms from actual event to reported position (negative = reported earlier) */
+function angleOffsetMs(reportedDeg,actualDeg,periodMs){
+  var p=periodMs||PERIOD_MS;
+  var d=((reportedDeg-actualDeg)%360+540)%360-180;
+  return d/360*p;
+}
+/* readiness potential (microvolts, negative-going) at t ms relative to movement (0) */
+function rpValue(tMs,opts){
+  opts=opts||{};var onset=opts.onset==null?-1500:opts.onset,peak=opts.peak==null?10:opts.peak;
+  if(tMs<=onset)return 0;
+  if(tMs>=0)return -peak*Math.exp(-tMs/250);
+  var u=(tMs-onset)/(-onset); /* 0 at onset, 1 at movement */
+  return -peak*(0.55*Math.pow(u,1.5)+0.45*Math.pow(u,5));
+}
+function rpWaveform(seed,opts){
+  opts=opts||{};var rng=createRng(seed==null?1:seed);
+  var from=opts.from==null?-2000:opts.from,to=opts.to==null?500:opts.to,step=opts.step==null?10:opts.step;
+  var noiseSd=opts.noiseSd==null?1.2:opts.noiseSd,pts=[],smooth=0;
+  for(var t=from;t<=to;t+=step){
+    smooth=smooth*0.7+randn(rng)*noiseSd*0.7; /* autocorrelated noise, EEG-like */
+    pts.push({t:t,v:rpValue(t,opts)+smooth});
+  }
+  return pts;
+}
+function averageWaveforms(waves){
+  if(!waves.length)return[];
+  return waves[0].map(function(p,i){
+    var s=0;waves.forEach(function(w){s+=w[i].v;});
+    return {t:p.t,v:s/waves.length};
+  });
+}
+function simulateTrial(type,rng){
+  var L=LITERATURE[type];if(!L)throw new Error('unknown type '+type);
+  var v=L.mean+randn(rng)*L.sd;
+  v=Math.max(-900,Math.min(400,v));
+  return {type:type,offsetMs:v,source:'simulated'};
+}
+function summarize(trials){
+  var out={};
+  ['W','M','S'].forEach(function(type){
+    var xs=trials.filter(function(t){return t.type===type;}).map(function(t){return t.offsetMs;});
+    if(!xs.length){out[type]={n:0,mean:null,sd:null,sem:null};return;}
+    var mean=xs.reduce(function(a,b){return a+b;},0)/xs.length;
+    var sd=xs.length>1?Math.sqrt(xs.reduce(function(a,b){return a+(b-mean)*(b-mean);},0)/(xs.length-1)):0;
+    out[type]={n:xs.length,mean:mean,sd:sd,sem:sd/Math.sqrt(xs.length)};
+  });
+  return out;
+}
+/* veto demo outcome: urge forms at urgeAt, movement would fire at moveAt */
+function vetoOutcome(urgeAt,moveAt,vetoAt){
+  if(vetoAt==null)return{result:'moved',marginMs:null};
+  if(vetoAt<urgeAt)return{result:'too-early',marginMs:urgeAt-vetoAt};
+  if(vetoAt<moveAt)return{result:'vetoed',marginMs:moveAt-vetoAt};
+  return{result:'too-late',marginMs:vetoAt-moveAt};
+}
+function urgeLevel(elapsedMs,moveAtMs){ /* 0..1 buildup toward movement */
+  if(elapsedMs<=0)return 0;if(elapsedMs>=moveAtMs)return 1;
+  return Math.pow(elapsedMs/moveAtMs,1.6);
+}
+/* ---------- UI state ---------- */
+var state={trials:[],phase:'idle',mode:'W',startAt:0,actualAngle:null,stimulusAngle:null,stimulusTimer:null,
+  veto:{running:false,startAt:0,urgeAt:0,moveAt:0,raf:null,counts:{vetoed:0,moved:0,early:0}},raf:null,reportDeg:0};
+function $(id){return document.getElementById(id);}
+function now(){return (typeof performance!=='undefined'&&performance.now)?performance.now():Date.now();}
+var MODE_HELP={
+  W:'W 試驗：等衝動自然出現時按「我動了」，再回報你第一次意識到衝動時光點的位置。',
+  M:'M 試驗：同樣等衝動出現後按鈕，但回報你意識到「自己已經在動」時光點的位置（通常比 W 晚）。',
+  S:'S 對照：光點旋轉中會隨機閃一下（⚡），請記住閃光當下光點位置，之後回報——用來檢查你的時鐘回報是否準確。'
+};
+function drawClock(angleDeg,reportDeg){
+  var cv=$('clock');if(!cv||!cv.getContext)return;
+  var ctx;try{ctx=cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return;
+  var W=cv.width,cx=W/2,cy=W/2,R=W/2-26;
+  ctx.clearRect(0,0,W,W);
+  ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.strokeStyle='#343b66';ctx.lineWidth=2;ctx.stroke();
+  for(var i=0;i<12;i++){var a=i*Math.PI/6;
+    ctx.beginPath();ctx.moveTo(cx+Math.sin(a)*(R-12),cy-Math.cos(a)*(R-12));ctx.lineTo(cx+Math.sin(a)*R,cy-Math.cos(a)*R);
+    ctx.strokeStyle='#a7add6';ctx.stroke();
+    ctx.fillStyle='#a7add6';ctx.font='13px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+    ctx.fillText(String(i*5),cx+Math.sin(a)*(R-26),cy-Math.cos(a)*(R-26));}
+  function dot(deg,color,r){var a=deg*Math.PI/180;ctx.beginPath();ctx.arc(cx+Math.sin(a)*R,cy-Math.cos(a)*R,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();}
+  if(reportDeg!=null)dot(reportDeg,'#ffb347',9);
+  if(angleDeg!=null)dot(angleDeg,'#6ee7c8',11);
+  ctx.beginPath();ctx.arc(cx,cy,4,0,Math.PI*2);ctx.fillStyle='#eef0ff';ctx.fill();
+}
+function drawRP(){
+  var cv=$('rp');if(!cv||!cv.getContext)return;
+  var ctx;try{ctx=cv.getContext('2d');}catch(e){ctx=null;}
+  if(!ctx)return;
+  var W=cv.width,H=cv.height,padL=52,padR=16,padT=18,padB=34;
+  var t0=-2000,t1=500,vTop=4,vBot=-13;
+  function X(t){return padL+(t-t0)/(t1-t0)*(W-padL-padR);}
+  function Y(v){return padT+(vTop-v)/(vTop-vBot)*(H-padT-padB);}
+  ctx.clearRect(0,0,W,H);ctx.font='12px system-ui';
+  ctx.strokeStyle='#343b66';ctx.fillStyle='#a7add6';ctx.textAlign='center';
+  [-2000,-1500,-1000,-500,0,500].forEach(function(t){
+    ctx.beginPath();ctx.moveTo(X(t),padT);ctx.lineTo(X(t),H-padB);ctx.stroke();
+    ctx.fillText(t===0?'動作 0':String(t),X(t),H-padB+18);});
+  [0,-5,-10].forEach(function(v){ctx.textAlign='right';ctx.fillText(v+' µV',padL-6,Y(v)+4);ctx.textAlign='center';});
+  ctx.strokeStyle='#a7add6';ctx.beginPath();ctx.moveTo(padL,Y(0));ctx.lineTo(W-padR,Y(0));ctx.stroke();
+  /* faint single-trial synthetic traces + bold average */
+  var waves=[];for(var s=1;s<=14;s++)waves.push(rpWaveform(s*37));
+  ctx.lineWidth=1;
+  waves.forEach(function(w){ctx.strokeStyle='rgba(110,231,200,.18)';ctx.beginPath();
+    w.forEach(function(p,i){i?ctx.lineTo(X(p.t),Y(p.v)):ctx.moveTo(X(p.t),Y(p.v));});ctx.stroke();});
+  var avg=averageWaveforms(waves);
+  ctx.strokeStyle='#6ee7c8';ctx.lineWidth=3;ctx.beginPath();
+  avg.forEach(function(p,i){i?ctx.lineTo(X(p.t),Y(p.v)):ctx.moveTo(X(p.t),Y(p.v));});ctx.stroke();
+  function marker(t,color,label){if(t==null||!isFinite(t))return;
+    ctx.strokeStyle=color;ctx.lineWidth=2;ctx.setLineDash([5,4]);
+    ctx.beginPath();ctx.moveTo(X(t),padT);ctx.lineTo(X(t),H-padB);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle=color;ctx.fillText(label,X(t),padT-5);}
+  marker(LITERATURE.W.mean,'#ffb347','文獻 W');
+  marker(LITERATURE.M.mean,'#ff7a90','文獻 M');
+  var sum=summarize(state.trials);
+  if(sum.W.mean!=null)marker(sum.W.mean,'#ffffff','你的 W');
+}
+function fmt(v){return v==null?'—':(v>0?'+':'')+v.toFixed(0);}
+function renderStats(){
+  var sum=summarize(state.trials);
+  $('statW').textContent=fmt(sum.W.mean);$('statM').textContent=fmt(sum.M.mean);$('statS').textContent=fmt(sum.S.mean);
+  $('statN').textContent=String(state.trials.length);
+  var tb=$('statsTable').querySelector('tbody');tb.innerHTML='';
+  ['W','M','S'].forEach(function(t){var s=sum[t],tr=document.createElement('tr');
+    tr.innerHTML='<td>'+t+'</td><td>'+s.n+'</td><td>'+fmt(s.mean)+'</td><td>'+(s.sd==null?'—':s.sd.toFixed(0))+'</td><td>'+(s.sem==null?'—':s.sem.toFixed(0))+'</td><td>'+LITERATURE[t].label+'</td>';
+    tb.appendChild(tr);});
+  var tt=$('trialTable').querySelector('tbody');tt.innerHTML='';
+  state.trials.slice(-12).forEach(function(tr2,i){var tr=document.createElement('tr');
+    tr.innerHTML='<td>'+(state.trials.length-Math.min(12,state.trials.length)+i+1)+'</td><td>'+tr2.type+'</td><td>'+fmt(tr2.offsetMs)+'</td><td>'+(tr2.source==='simulated'?'模擬':'親身')+'</td>';
+    tt.appendChild(tr);});
+  drawRP();
+}
+function stopClock(){if(state.raf&&typeof cancelAnimationFrame!=='undefined')cancelAnimationFrame(state.raf);state.raf=null;
+  if(state.stimulusTimer)clearTimeout(state.stimulusTimer);state.stimulusTimer=null;}
+function tick(){
+  if(state.phase!=='running')return;
+  drawClock(clockAngleAt(now()-state.startAt),null);
+  if(typeof requestAnimationFrame!=='undefined')state.raf=requestAnimationFrame(tick);
+}
+function startTrial(){
+  stopClock();
+  state.mode=$('mode').value;state.phase='running';state.startAt=now();
+  state.actualAngle=null;state.stimulusAngle=null;$('flash').textContent='';
+  $('reportBox').style.display='none';$('startBtn').disabled=true;
+  if(state.mode==='S'){
+    $('moveBtn').disabled=true;
+    $('trialStatus').textContent='盯著光點……閃光隨時會出現，記住它出現時光點的位置。';
+    var delay=2000+Math.random()*4000;
+    state.stimulusTimer=setTimeout(function(){
+      state.stimulusAngle=clockAngleAt(now()-state.startAt);
+      $('flash').textContent='⚡';
+      setTimeout(function(){$('flash').textContent='';},250);
+      state.phase='reporting';stopClock();drawClock(null,state.reportDeg);
+      $('reportBox').style.display='block';$('startBtn').disabled=false;
+      $('trialStatus').textContent='閃光出現過了。請回報閃光當下光點的位置。';
+    },delay);
+  }else{
+    $('moveBtn').disabled=false;
+    $('trialStatus').textContent='光點旋轉中。不要預先計畫——衝動出現時立刻按下「我動了」。';
+  }
+  tick();
+}
+function pressMove(){
+  if(state.phase!=='running'||state.mode==='S')return;
+  state.actualAngle=clockAngleAt(now()-state.startAt);
+  state.phase='reporting';stopClock();drawClock(null,state.reportDeg);
+  $('moveBtn').disabled=true;$('startBtn').disabled=false;$('reportBox').style.display='block';
+  $('trialStatus').textContent=state.mode==='W'?'已記錄動作時刻。請回報：你第一次意識到衝動時，光點在哪？':'已記錄動作時刻。請回報：你意識到自己已在動時，光點在哪？';
+}
+function confirmReport(){
+  if(state.phase!=='reporting')return;
+  var actual=state.mode==='S'?state.stimulusAngle:state.actualAngle;
+  if(actual==null)return;
+  var offset=angleOffsetMs(state.reportDeg,actual);
+  state.trials.push({type:state.mode,offsetMs:offset,source:'own'});
+  state.phase='idle';$('reportBox').style.display='none';
+  $('trialStatus').textContent='本次 '+state.mode+' 回報偏移：'+fmt(offset)+' ms（負值＝你回報的時刻在實際事件之前）。可再做幾次取平均，單次回報誤差很大。';
+  drawClock(actual,state.reportDeg);renderStats();
+}
+/* veto demo */
+function vetoTick(){
+  var v=state.veto;if(!v.running)return;
+  var el=now()-v.startAt;
+  $('urgeMeter').style.width=(urgeLevel(el,v.moveAt)*100)+'%';
+  if(el>=v.moveAt){finishVeto(null);return;}
+  if(typeof requestAnimationFrame!=='undefined')v.raf=requestAnimationFrame(vetoTick);
+}
+function startVeto(){
+  var v=state.veto;v.running=true;v.startAt=now();
+  v.moveAt=2600+Math.random()*1600;v.urgeAt=v.moveAt*0.45;
+  $('vetoBtn').disabled=false;$('vetoStart').disabled=true;
+  $('vetoStatus').textContent='衝動正在形成……等條超過約 35% 後，在動作觸發前否決它！';
+  vetoTick();
+}
+function finishVeto(vetoAt){
+  var v=state.veto;v.running=false;
+  if(v.raf&&typeof cancelAnimationFrame!=='undefined')cancelAnimationFrame(v.raf);
+  $('vetoBtn').disabled=true;$('vetoStart').disabled=false;
+  var out=vetoOutcome(v.urgeAt,v.moveAt,vetoAt);
+  if(out.result==='vetoed'){v.counts.vetoed++;$('vetoStatus').textContent='✅ 否決成功！你在動作觸發前 '+Math.round(out.marginMs)+' ms 阻止了它——這正是 Libet 所說的「自由不意志」窗口。';}
+  else if(out.result==='too-early'){v.counts.early++;$('urgeMeter').style.width='0%';$('vetoStatus').textContent='⏳ 太早了：衝動還沒形成（還差 '+Math.round(out.marginMs)+' ms）。否決的對象是已形成的衝動。';}
+  else{v.counts.moved++;$('urgeMeter').style.width='100%';$('vetoStatus').textContent='✋ 動作已經發生，來不及否決。再試一次，抓準窗口。';}
+  $('vetoStats').textContent='否決成功 '+v.counts.vetoed+' ／ 動作發生 '+v.counts.moved+' ／ 太早 '+v.counts.early;
+}
+function init(){
+  $('modeHelp').textContent=MODE_HELP.W;
+  $('mode').onchange=function(){state.mode=this.value;$('modeHelp').textContent=MODE_HELP[this.value];};
+  $('startBtn').onclick=startTrial;
+  $('moveBtn').onclick=pressMove;
+  $('confirmBtn').onclick=confirmReport;
+  $('reportAngle').oninput=function(){state.reportDeg=+this.value;$('reportVal').textContent=this.value+'°';drawClock(null,state.reportDeg);};
+  $('clock').addEventListener('click',function(ev){
+    if(state.phase!=='reporting')return;
+    var r=this.getBoundingClientRect();if(!r.width)return;
+    var x=(ev.clientX-r.left)/r.width*this.width-this.width/2;
+    var y=(ev.clientY-r.top)/r.height*this.height-this.height/2;
+    var deg=(Math.atan2(x,-y)*180/Math.PI+360)%360;
+    state.reportDeg=Math.round(deg);$('reportAngle').value=state.reportDeg;
+    $('reportVal').textContent=state.reportDeg+'°';drawClock(null,state.reportDeg);
+  });
+  document.addEventListener('keydown',function(ev){
+    if(ev.code==='Space'&&state.phase==='running'&&state.mode!=='S'){ev.preventDefault();pressMove();}
+  });
+  $('simBtn').onclick=function(){
+    var rng=createRng((Math.random()*1e9)>>>0),types=['W','M','S'];
+    for(var i=0;i<30;i++)state.trials.push(simulateTrial(types[i%3],rng));
+    renderStats();
+  };
+  $('clearBtn').onclick=function(){state.trials=[];renderStats();};
+  $('vetoStart').onclick=startVeto;
+  $('vetoBtn').onclick=function(){if(state.veto.running)finishVeto(now()-state.veto.startAt);};
+  drawClock(0,null);renderStats();
+}
+init(); /* script is after the DOM it wires up */
+window.__app={PERIOD_MS:PERIOD_MS,LITERATURE:LITERATURE,createRng:createRng,randn:randn,clockAngleAt:clockAngleAt,
+  angleOffsetMs:angleOffsetMs,rpValue:rpValue,rpWaveform:rpWaveform,averageWaveforms:averageWaveforms,
+  simulateTrial:simulateTrial,summarize:summarize,vetoOutcome:vetoOutcome,urgeLevel:urgeLevel,
+  state:state,startTrial:startTrial,pressMove:pressMove,confirmReport:confirmReport,renderStats:renderStats};
+</script>
+</body>
+</html>
